@@ -1,105 +1,61 @@
 # Samos
 
-『임베디드 OS 개발 프로젝트』를 따라 ARM 부팅 코드와 임베디드 OS 개발을 학습하는 저장소입니다.
+이만우의 『임베디드 OS 개발 프로젝트』를 따라 ARM 부팅 코드와 임베디드 OS를 구현하는 학습용 저장소입니다. ARMv7-A를 대상으로 하며, QEMU의 `realview-pb-a8` 보드에서 Cortex-A8의 ARM 명령어 모드로 실행합니다.
 
-현재는 익셉션 벡터 테이블의 기본 구조를 작성하고, QEMU와 GDB로 메모리 적재 상태와 명령어 실행 흐름을 살펴보는 단계입니다.
+## 현재 구현
 
-## 개발 환경
-
-- WSL의 Ubuntu
-- ARMv7-A / Cortex-A8, ARM 32비트 명령어 모드
-- QEMU 가상 보드: `realview-pb-a8`
-
-빌드에는 `make`와 ARM GNU Binutils의 `arm-none-eabi-as`, `arm-none-eabi-ld`, `arm-none-eabi-objcopy`가 필요합니다. 디스어셈블에는 `arm-none-eabi-objdump`, 실행과 디버깅에는 `qemu-system-arm`, `gdb-multiarch`를 사용합니다.
+- **부팅** — 주소 `0x00000000`의 예외 벡터에서 시작합니다. 리셋 핸들러가 CPU 모드별 스택을 설정한 뒤 `main()`을 호출합니다.
+- **UART 콘솔** — PL011을 통해 부팅 메시지와 `debug_printf()` 출력을 전송합니다. 문자가 들어오면 UART 수신 IRQ 핸들러가 같은 문자를 다시 보냅니다.
+- **인터럽트와 타이머** — GIC를 통해 IRQ를 해당 핸들러로 전달합니다. SP804 타이머의 1ms 주기 인터럽트로 소프트웨어 카운터를 증가시킵니다.
+- **커널** — 각 태스크의 컨텍스트를 저장하고 복원합니다. 데모 태스크 3개가 `Kernel_yield()`를 호출해 라운드 로빈 순서로 실행됩니다. 커널에는 이벤트 플래그를 설정하고 조회하는 코드도 있습니다.
 
 ## 파일 구성
 
-| 파일 | 역할 |
+| 경로 | 역할 |
 | --- | --- |
-| `boot/Entry.S` | 익셉션 벡터 테이블, 핸들러 주소, 초기 핸들러 코드 |
-| `samos.ld` | 시작 심벌과 섹션의 메모리 배치를 지정하는 링커 스크립트 |
-| `Makefile` | 어셈블·링크·바이너리 변환과 QEMU/GDB 실행 명령 |
-| `.gitignore` | 빌드 결과물과 편집기 임시 파일 제외 규칙 |
-
-## 현재 코드의 동작
-
-`vector_start`는 주소 `0x00000000`에 배치됩니다. 벡터 테이블의 각 슬롯에는 4바이트 ARM 명령어 하나가 들어갑니다.
-
-- 리셋 벡터의 `LDR PC, reset_handler_addr`는 해당 라벨에 저장된 주소를 읽어 `reset_handler`로 이동합니다.
-- `.word reset_handler`는 핸들러 주소를 4바이트 데이터로 배치합니다.
-- `reset_handler`는 `R0`에 `0x10000000`을 넣고, 그 주소에서 읽은 32비트 값을 `R1`에 저장합니다.
-- 이후 바로 뒤의 `dummy_handler`로 실행이 이어져 `B .`에서 반복합니다.
-- 나머지 익셉션 벡터는 `dummy_handler`로 연결되어 있고, 예약된 벡터 슬롯은 `B .`로 반복합니다.
-
-아직 익셉션별 실제 처리나 레지스터 저장·복귀는 구현하지 않았습니다. 화면에 문자를 출력하는 코드도 없으므로 GDB로 실행 상태를 확인합니다.
+| `boot/` | 예외 벡터, 리셋 및 IRQ 핸들러, 부팅과 데모 태스크 |
+| `hal/` | 하드웨어 공용 인터페이스와 `rvpb/` 보드의 UART, 타이머, 인터럽트 구현 |
+| `kernel/` | 태스크 관리, 컨텍스트 전환, 이벤트 플래그 |
+| `lib/` | 콘솔 출력, 지연 함수, ARM CPU 제어 함수 |
+| `include/` | CPU 모드 상수, 메모리 맵, 비트 연산 매크로 |
+| `samos.ld` | 시작 심벌과 실행 파일의 섹션 배치 |
+| `Makefile` | 빌드 및 QEMU·GDB 실행 명령 |
 
 ## 빌드와 실행
 
-저장소 폴더에서 실행합니다.
+WSL Ubuntu에서 프로젝트에 필요한 도구를 설치합니다.
 
 ```sh
-make all
+sudo apt update
+sudo apt install make gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-arm-none-eabi qemu-system-arm gdb-multiarch
 ```
 
-빌드 과정에서 다음 파일이 생성됩니다.
+저장소 폴더에서 `make all`로 빌드합니다.
 
-- `build/Entry.o`: 어셈블리 소스를 변환한 목적 파일
-- `build/samos.axf`: 링커 스크립트에 따라 배치한 ELF 실행 파일
-- `build/samos.bin`: 실행 파일을 변환한 바이너리 이미지
-
-명령어 배치는 다음과 같이 확인할 수 있습니다.
-
-```sh
-arm-none-eabi-objdump -d build/samos.axf
-```
-
-| 명령 | 동작 |
+| 결과물 | 용도 |
 | --- | --- |
-| `make all` | 빌드 결과물 생성 |
-| `make run` | QEMU에서 실행 |
-| `make debug` | QEMU를 시작하고 CPU를 정지한 채 GDB 연결 대기 |
-| `make gdb` | `gdb-multiarch` 실행 |
-| `make clean` | `build/` 디렉터리 삭제 |
-
-## QEMU와 GDB로 확인
-
-첫 번째 WSL 터미널에서 저장소 폴더로 이동한 뒤 실행합니다.
+| `build/samos.axf` | QEMU 실행과 GDB 디버깅에 사용하는 ELF 파일 |
+| `build/samos.bin` | ELF에서 변환한 원시 바이너리 |
+| `build/samos.map` | 섹션과 심벌의 주소를 확인하는 링크 맵 |
 
 ```sh
-make debug
+make run
 ```
 
-QEMU는 `-S` 옵션으로 CPU 실행을 멈춘 상태에서 TCP 1234번 포트로 GDB 연결을 기다립니다.
+터미널에 `Hello World!`가 출력된 뒤, `User Task #0`, `User Task #1`, `User Task #2`가 순서대로 반복 출력됩니다. 문자를 입력하면 UART가 그 문자를 다시 출력합니다. QEMU를 종료하려면 `Ctrl+A`를 눌렀다 떼고 `x`를 누릅니다.
 
-두 번째 WSL 터미널에서도 같은 저장소 폴더로 이동한 뒤 실행합니다.
+디스어셈블은 `arm-none-eabi-objdump -d build/samos.axf`로 확인합니다. `make clean`은 `build/`를 삭제합니다. 빌드 결과물은 `.gitignore`에 따라 Git에서 제외됩니다.
 
-```sh
-make gdb
-```
+## GDB로 디버깅
 
-`make gdb`는 디버거만 시작합니다. GDB 프롬프트에서 실행 파일의 심벌 정보를 읽고 QEMU에 연결합니다.
+첫 번째 터미널에서 `make debug`를 실행합니다. QEMU는 CPU가 정지한 상태로 TCP 1234번 포트에서 대기합니다. 두 번째 터미널에서 같은 저장소 폴더로 이동해 `make gdb`를 실행하면 `build/samos.axf`의 심벌을 읽고 QEMU에 자동으로 연결합니다.
+
+GDB에서 아래 명령을 순서대로 실행하면 예외 벡터의 명령어를 확인하고, 리셋 핸들러로 한 단계 이동한 다음 `main()`까지 실행할 수 있습니다.
 
 ```gdb
-file build/samos.axf
-target remote 127.0.0.1:1234
 x/8i 0x0
-x/i $pc
-stepi
-x/i $pc
+si
+break main
+continue
+info registers sp lr pc cpsr
 ```
-
-- `file`: 실행 파일의 심벌 정보를 GDB에 읽어들입니다. QEMU의 메모리에 코드를 적재하는 작업은 `make debug`의 `-kernel` 옵션이 담당합니다.
-- `target remote`: 실행 중인 QEMU의 디버깅 포트에 연결합니다.
-- `x/8i 0x0`: 주소 0부터 벡터 테이블의 명령어 8개를 확인합니다.
-- `x/i $pc`: 현재 PC가 가리키는 명령어를 확인합니다.
-- `stepi`: 명령어 하나를 실행합니다. 리셋 벡터의 명령어를 실행하면 PC가 `reset_handler`로 이동합니다.
-
-`stepi`로 리셋 핸들러의 두 명령어까지 실행한 뒤 다음 명령으로 레지스터 값을 확인할 수 있습니다.
-
-```gdb
-info registers r0 r1 pc
-```
-
-## Git에 저장하는 파일
-
-소스 코드, 링커 스크립트, Makefile과 문서를 관리합니다. `.gitignore`에 등록된 `*.o`, `*.bin`, `*.axf`, `*.elf`, `*.map` 등의 빌드 결과물은 커밋에서 제외합니다.
