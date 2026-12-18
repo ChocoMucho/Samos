@@ -7,6 +7,8 @@ CC = arm-none-eabi-gcc
 AS = arm-none-eabi-as
 LD = arm-none-eabi-gcc
 OC = arm-none-eabi-objcopy
+OBJDUMP = arm-none-eabi-objdump
+OBJDUMP_FLAGS ?= -d
 
 LINKER_SCRIPT = ./samos.ld
 MAP_FILE = build/samos.map
@@ -38,7 +40,7 @@ LDFLAGS = -nostartfiles -nostdlib -nodefaultlibs -static -lgcc
 samos = build/samos.axf
 samos_bin = build/samos.bin
 
-.PHONY: all clean run debug gdb
+.PHONY: all clean run ass debug gdb
 
 all: $(samos)
 
@@ -47,6 +49,9 @@ clean:
 
 run: $(samos)
 	qemu-system-arm -M realview-pb-a8 -kernel $(samos) -nographic
+
+ass: $(samos)
+	@$(OBJDUMP) $(OBJDUMP_FLAGS) $(samos)
 
 debug: $(samos)
 	qemu-system-arm -M realview-pb-a8 -kernel $(samos) -S -gdb tcp::1234,ipv4 -display none
