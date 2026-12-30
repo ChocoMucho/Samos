@@ -97,10 +97,13 @@ static void Printf_test(void)
 
 void User_task0(void)
 {
-	uint32_t local = 0;
-	
+	uint32_t 	local = 0;
 	debug_printf("User Task #0 SP=0x%x\n", &local);
 	
+	uint8_t		cmdBuf[16];
+	uint32_t 	cmdBufIdx = 0;
+	uint8_t		uartch = 0;
+
 	while(true)
 	{
 		KernelEventFlag_t handle_event = Kernel_wait_events(KernelEventFlag_UartIn|KernelEventFlag_CmdOut);
@@ -108,7 +111,23 @@ void User_task0(void)
 		{
 			case KernelEventFlag_UartIn:
 				debug_printf("\nUART Event handled by Task0\n");
-				Kernel_send_events(KernelEventFlag_CmdIn);
+				Kernel_recv_msg(KernelMsgQ_Task0, &uartch, 1); // 여기서 uartch에 한 바이트 받기.
+				if(uartch == '\r')
+				{
+					cmdBuf[cmdBufIdx] = '\0';
+
+					Kernel_send_msg(KernelMsgQ_Task1, &cmdBufIdx, 1);
+					Kernel_send_msg(KernelMsgQ_Task1, cmdBuf, cmdBufIdx);
+					Kernel_send_events(KernelEventFlag_CmdIn);
+
+					cmdBufIdx = 0;
+				}
+				else
+				{
+					cmdBuf[cmdBufIdx] = uartch;
+					cmdBufIdx++;
+					cmdBufIdx %= 16;
+				}
 				break;
 			case KernelEventFlag_CmdOut:
 				debug_printf("\nCmdOut Event handled by Task0\n");
