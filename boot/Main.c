@@ -6,6 +6,7 @@
 #include "HalInterrupt.h"
 
 #include "stdio.h"
+#include "stdlib.h"
 
 #include "task.h"
 #include "Kernel.h"
@@ -110,7 +111,7 @@ void User_task0(void)
 		switch(handle_event)
 		{
 			case KernelEventFlag_UartIn:
-				debug_printf("\nUART Event handled by Task0\n");
+				//debug_printf("\nUART Event handled by Task0\n");
 				Kernel_recv_msg(KernelMsgQ_Task0, &uartch, 1); // 여기서 uartch에 한 바이트 받기.
 				if(uartch == '\r')
 				{
@@ -142,12 +143,19 @@ void User_task1(void)
 	uint32_t local = 0;	
 	debug_printf("User Task #1 SP=0x%x\n", &local);
 
+	uint8_t cmdlen = 0;
+	uint8_t cmd[16] = {0};
+
 	while(true)
 	{
 		KernelEventFlag_t handle_event = Kernel_wait_events(KernelEventFlag_CmdIn);
 		switch(handle_event)
 		{
 			case KernelEventFlag_CmdIn:
+				memclr(cmd, 16);
+				Kernel_recv_msg(KernelMsgQ_Task1, &cmdlen, 1);
+				Kernel_recv_msg(KernelMsgQ_Task1, cmd, cmdlen);
+				debug_printf("\nRecv Cmd: %s\n", cmd);
 				debug_printf("\nCmdIn Event handled by Task1\n");
 				break;
 		}
