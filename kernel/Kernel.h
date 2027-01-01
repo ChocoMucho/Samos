@@ -6,6 +6,7 @@
 
 #include "task.h"
 #include "event.h"
+#include "msg.h"
 
 void Kernel_start(void);
 void Kernel_yield(void);

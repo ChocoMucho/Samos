@@ -38,7 +38,7 @@ bool Kernel_msgQ_is_full(KernelMsgQ_t Qname)
 		return false;
 	}
 
-	if(((sMsgQ[Qname].rear + 1) % MSG_Q_SZIE_BYTE) == sMsgQ[Qname].front)
+	if(((sMsgQ[Qname].rear + 1) % MSG_Q_SIZE_BYTE) == sMsgQ[Qname].front)
 	{
 		return true;
 	}
@@ -69,7 +69,7 @@ bool Kernel_msgQ_enqueue(KernelMsgQ_t Qname, uint8_t data)
 
 bool Kernel_msgQ_dequeue(KernelMsgQ_t Qname, uint8_t* out_data)
 {
-	if(Qname >= KernelMasgQ_Num)
+	if(Qname >= KernelMsgQ_Num)
 	{
 		return false;
 	}
